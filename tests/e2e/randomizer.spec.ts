@@ -342,6 +342,9 @@ test("move-first order lets the user apply a chosen number of moves then select 
   await expect(page.getByRole("heading", { name: "Configure your roll", level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: "Generate moves" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Clear generated moves" })).toHaveCount(0);
+  await expect(page.getByRole("list", { name: "Generated moves" })).toHaveCount(0);
+  await expect(page.getByRole("spinbutton", { name: "Move count" })).toHaveCount(0);
+  await expect(page.getByText("Moves given to each Pokémon")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Generate Pokémon" }).click();
   const results = page.getByRole("list", { name: "Current generation" });
@@ -351,13 +354,68 @@ test("move-first order lets the user apply a chosen number of moves then select 
   const selectButton = firstCard.getByRole("button").first();
   await expect(selectButton).toBeDisabled();
   await expect(firstCard.getByRole("combobox", { name: /^Move 3 for / })).toHaveCount(0);
-  await firstCard.getByRole("combobox", { name: /^Move 1 for / }).selectOption({ index: 1 });
+  const firstMove = firstCard.getByRole("combobox", { name: /^Move 1 for / });
+  const secondMove = firstCard.getByRole("combobox", { name: /^Move 2 for / });
+  const firstMoveName = await firstMove.locator("option").nth(1).innerText();
+  await firstMove.selectOption({ index: 1 });
   await expect(selectButton).toBeDisabled();
-  await firstCard.getByRole("combobox", { name: /^Move 2 for / }).selectOption({ index: 1 });
+  await expect(firstCard.getByRole("region", { name: "Moves" })).toContainText(firstMoveName);
+  const secondMoveName = await secondMove.locator("option").nth(1).innerText();
+  await secondMove.selectOption({ index: 1 });
+  await expect(firstCard.getByRole("region", { name: "Moves" })).toContainText(secondMoveName);
   await expect(selectButton).toBeEnabled();
   await selectButton.click();
   await expect(firstCard.getByText("Selected")).toBeVisible();
   await expect(page.getByRole("link", { name: "Continue to builder" })).toBeEnabled();
+});
+
+test("a full moveset is generated in sets of four and applied as one set", async ({ page }) => {
+  await page.goto("/randomizer");
+
+  await page.getByRole("spinbutton", { name: "Pokémon count" }).fill("2");
+  await page.getByRole("checkbox", { name: "Move randomizer" }).check();
+  await moveRandomizerEarlier(page, "Move randomizer", 2);
+  await page.getByRole("tab", { name: "Moves" }).click();
+  await expect(page.getByRole("radio", { name: "4 moves per Pokémon (full moveset)" })).toBeChecked();
+  await expect(page.getByText(/groups those moves into sets of 4/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Generate moves" }).click();
+  await expect(page.getByRole("region", { name: "Set 1" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Set 2" })).toBeVisible();
+  await expect(page.getByRole("list", { name: "Set 1" }).getByRole("listitem")).toHaveCount(4);
+  await expect(page.getByRole("list", { name: "Set 2" }).getByRole("listitem")).toHaveCount(4);
+  await expect(page.getByText("In this set")).toHaveCount(8);
+
+  await page.getByRole("button", { name: "Continue to Pokémon" }).click();
+  await expect(page.getByRole("region", { name: "Set 1" })).toHaveCount(0);
+  await expect(page.getByText("In this set")).toHaveCount(0);
+  await expect(page.getByRole("spinbutton", { name: "Move count" })).toHaveCount(0);
+  await expect(page.getByText("Number of moves")).toHaveCount(0);
+  await page.getByRole("button", { name: "Generate Pokémon" }).click();
+  const results = page.getByRole("list", { name: "Current generation" });
+  await expect(results.getByRole("listitem")).toHaveCount(2);
+  const firstCard = results.getByRole("listitem").first();
+  const secondCard = results.getByRole("listitem").nth(1);
+  const selectButton = firstCard.getByRole("button").first();
+  await expect(selectButton).toBeDisabled();
+  await expect(firstCard.getByText("Apply a full moveset first")).toBeVisible();
+  await expect(firstCard.getByRole("combobox", { name: /^Move 1 for / })).toHaveCount(0);
+
+  const moveset = firstCard.getByRole("combobox", { name: /^Moveset for / });
+  const setNames = (await moveset.locator("option").nth(1).innerText()).split(", ");
+  await moveset.selectOption({ index: 1 });
+  const movesOnCard = firstCard.getByRole("region", { name: "Moves" });
+  for (const name of setNames) {
+    await expect(movesOnCard.getByText(name, { exact: true })).toBeVisible();
+  }
+  await expect(selectButton).toBeEnabled();
+  await selectButton.click();
+  await expect(firstCard.getByText("Selected")).toBeVisible();
+
+  const secondMoveset = secondCard.getByRole("combobox", { name: /^Moveset for / });
+  await expect(secondMoveset.locator("option")).toHaveCount(2);
+  await secondMoveset.selectOption({ index: 1 });
+  await expect(secondCard.getByRole("button").first()).toBeEnabled();
 });
 
 test("item randomizer runs after moves on the typical path", async ({ page }) => {
@@ -440,6 +498,8 @@ test("item-first order lets the user apply items then select a Pokémon", async 
   await expect(page.getByRole("heading", { name: "Configure your roll", level: 1 })).toBeVisible();
   await expect(page.getByRole("button", { name: "Generate items" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Clear generated items" })).toHaveCount(0);
+  await expect(page.getByRole("spinbutton", { name: "Item count" })).toHaveCount(0);
+  await expect(page.getByText("Item categories")).toHaveCount(0);
 
   await page.getByRole("button", { name: "Generate Pokémon" }).click();
   const results = page.getByRole("list", { name: "Current generation" });
@@ -517,6 +577,7 @@ test("ability-first order lets the user apply abilities then select a Pokémon",
   await expect(page.getByRole("button", { name: "Back to abilities" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Generate abilities" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Clear generated abilities" })).toHaveCount(0);
+  await expect(page.getByRole("spinbutton", { name: "Ability count" })).toHaveCount(0);
 
   await page.getByRole("button", { name: "Back to abilities" }).click();
   await expect(page.getByRole("button", { name: "Clear generated abilities" })).toHaveCount(0);

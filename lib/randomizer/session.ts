@@ -18,6 +18,11 @@ import {
 } from "@/lib/randomizer/flow";
 import { NONE_ITEM_ID } from "@/lib/randomizer/items";
 import type { ItemRandomizerResult } from "@/lib/randomizer/items";
+import {
+  chunkMoveSets,
+  FULL_MOVESET_SIZE,
+  sameMoveSet,
+} from "@/lib/randomizer/moveSets";
 import type { MoveRandomizerResult } from "@/lib/randomizer/moves";
 import type { PokemonRandomizerResult } from "@/lib/randomizer/pokemon";
 import type { PokemonForm } from "@/lib/types/pokemon";
@@ -908,7 +913,7 @@ export function applyMoveToRolledPokemon(
   slotIndex: number,
   moveId: string | undefined,
 ): RandomizerSession {
-  if (!assignsMovesBeforePokemon(session)) {
+  if (!assignsMovesBeforePokemon(session) || assignsFullMoveSets(session)) {
     return session;
   }
   if (slotIndex < 0 || slotIndex >= moveApplyLimit(session)) {
@@ -949,6 +954,85 @@ export function applyMoveToRolledPokemon(
       pokemonRolls,
     }),
     session,
+  );
+}
+
+/**
+ * Applies one generated set of four moves, or clears that Pokémon's moves.
+ * The set has to be one of the groups of four in roll order. Those four moves
+ * stay together, and a move in the set comes off any other Pokémon in the roll.
+ */
+export function applyMoveSetToRolledPokemon(
+  session: RandomizerSession,
+  pokemonId: string,
+  moveIds: readonly string[] | undefined,
+): RandomizerSession {
+  if (!assignsFullMoveSets(session) || !rolledPokemonIds(session).includes(pokemonId)) {
+    return session;
+  }
+
+  const sets = chunkMoveSets(session.moveOptions);
+  if (moveIds && !sets.some((set) => sameMoveSet(moveIds, set))) {
+    return session;
+  }
+
+  const current = appliedMoveIdsForPokemon(session, pokemonId);
+  if (moveIds) {
+    if (sameMoveSet(current, moveIds)) {
+      return session;
+    }
+  } else if (filledMoveCount(current) === 0) {
+    return session;
+  }
+
+  const claimed = new Set(moveIds ?? []);
+  const pokemonRolls = session.pokemonRolls.map((roll) => {
+    const pokemonIndex = roll.pokemonIds.indexOf(pokemonId);
+    if (pokemonIndex === -1) {
+      return roll;
+    }
+
+    const appliedMoveIds = appliedMoveSlots(roll);
+    if (moveIds) {
+      for (const slots of appliedMoveIds) {
+        for (let slot = 0; slot < slots.length; slot += 1) {
+          const id = slots[slot];
+          if (id && claimed.has(id)) {
+            slots[slot] = undefined;
+          }
+        }
+      }
+    }
+    appliedMoveIds[pokemonIndex] = moveIds ? [...moveIds] : emptyMoveSlots();
+    return { ...roll, appliedMoveIds };
+  });
+
+  return withItemState(
+    withSelectionMatchingAppliedMoves({
+      ...session,
+      pokemonRolls,
+    }),
+    session,
+  );
+}
+
+/** Sets of four this Pokémon can take. A set already on another Pokémon is left out. */
+export function moveSetChoicesForPokemon(
+  session: RandomizerSession,
+  pokemonId: string,
+): string[][] {
+  if (!assignsFullMoveSets(session) || !rolledPokemonIds(session).includes(pokemonId)) {
+    return [];
+  }
+
+  const currentIds = new Set(
+    appliedMoveIdsForPokemon(session, pokemonId).filter((id): id is string => Boolean(id)),
+  );
+  const usedElsewhere = new Set(
+    appliedMoveIdsOnSameRoll(session, pokemonId).filter((id) => !currentIds.has(id)),
+  );
+  return chunkMoveSets(session.moveOptions).filter((set) =>
+    set.every((id) => !usedElsewhere.has(id)),
   );
 }
 
@@ -1193,6 +1277,13 @@ function assignsAbilitiesBeforePokemon(session: RandomizerSession): boolean {
 
 function assignsMovesBeforePokemon(session: RandomizerSession): boolean {
   return session.config.randomizeMoves && isExtraBeforePokemon(session.config, "move");
+}
+
+function assignsFullMoveSets(session: RandomizerSession): boolean {
+  return (
+    assignsMovesBeforePokemon(session) &&
+    requiredMovesPerPokemon(session.config.movesPerPokemon) === FULL_MOVESET_SIZE
+  );
 }
 
 function assignsItemsBeforePokemon(session: RandomizerSession): boolean {

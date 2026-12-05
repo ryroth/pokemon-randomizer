@@ -10,6 +10,7 @@ import {
   applyItemToRolledPokemon,
   applyMoveRoll,
   applyMoveToRolledPokemon,
+  applyMoveSetToRolledPokemon,
   applyPokemonRoll,
   applySessionConfig,
   abilityChoicesForPokemon,
@@ -20,6 +21,7 @@ import {
   isRolledShiny,
   itemChoicesForPokemon,
   moveChoicesForPokemon,
+  moveSetChoicesForPokemon,
   openRandomizerTab,
   replaceRolledAbility,
   replaceRolledItem,
@@ -1050,7 +1052,7 @@ describe("randomizer session helpers", () => {
     expect(stolen.pokemonRolls[0]?.appliedMoveIds?.[1]?.[1]).toBe("surf");
   });
 
-  it("requires a full four-move apply before select when movesPerPokemon is 4", () => {
+  it("applies a full moveset as one set of four and ignores single-slot edits", () => {
     const before = createInitialSession({
       ...DEFAULT_RANDOMIZER_CONFIG,
       randomizeMoves: true,
@@ -1059,25 +1061,139 @@ describe("randomizer session helpers", () => {
     });
     const withPool = applyMoveRoll(
       before,
-      moveResult(["earthquake", "thunderbolt", "swordsdance", "flamethrower", "surf"]),
+      moveResult([
+        "earthquake",
+        "thunderbolt",
+        "swordsdance",
+        "flamethrower",
+        "surf",
+        "icebeam",
+        "toxic",
+        "recover",
+        "protect",
+      ]),
     );
     const rolled = applyPokemonRoll(withPool, {
       seed: "full-set",
       poolSize: 2,
       pokemon: [makeForm("a"), makeForm("b")],
     });
-    const withThree = ["earthquake", "thunderbolt", "swordsdance"].reduce(
-      (session, id, slotIndex) => applyMoveToRolledPokemon(session, "a", slotIndex, id),
+
+    expect(applyMoveToRolledPokemon(rolled, "a", 0, "earthquake")).toBe(rolled);
+    expect(selectRolledPokemon(rolled, "a")).toBe(rolled);
+    expect(moveSetChoicesForPokemon(rolled, "a")).toEqual([
+      ["earthquake", "thunderbolt", "swordsdance", "flamethrower"],
+      ["surf", "icebeam", "toxic", "recover"],
+    ]);
+    expect(applyMoveSetToRolledPokemon(rolled, "a", ["protect", "surf", "icebeam", "toxic"])).toBe(
       rolled,
     );
-    expect(selectRolledPokemon(withThree, "a")).toBe(withThree);
+    expect(
+      applyMoveSetToRolledPokemon(rolled, "a", ["flamethrower", "swordsdance", "thunderbolt", "earthquake"]),
+    ).toBe(rolled);
 
-    const withFour = applyMoveToRolledPokemon(withThree, "a", 3, "flamethrower");
-    const selected = selectRolledPokemon(withFour, "a");
+    const withSet = applyMoveSetToRolledPokemon(rolled, "a", [
+      "earthquake",
+      "thunderbolt",
+      "swordsdance",
+      "flamethrower",
+    ]);
+    const selected = selectRolledPokemon(withSet, "a");
     expect(selected.selectedPokemonId).toBe("a");
     expect(selected.draft.moveIds).toEqual([
       "earthquake",
       "thunderbolt",
+      "swordsdance",
+      "flamethrower",
+    ]);
+    expect(moveSetChoicesForPokemon(selected, "b")).toEqual([["surf", "icebeam", "toxic", "recover"]]);
+    expect(applyMoveSetToRolledPokemon(selected, "a", [
+      "earthquake",
+      "thunderbolt",
+      "swordsdance",
+      "flamethrower",
+    ])).toBe(selected);
+
+    const cleared = applyMoveSetToRolledPokemon(selected, "a", undefined);
+    expect(cleared.selectedPokemonId).toBeUndefined();
+    expect(cleared.draft.moveIds).toEqual([undefined, undefined, undefined, undefined]);
+    expect(moveSetChoicesForPokemon(cleared, "b")).toHaveLength(2);
+
+    const partial = createInitialSession({
+      ...DEFAULT_RANDOMIZER_CONFIG,
+      randomizeMoves: true,
+      movesPerPokemon: 2,
+      randomizerOrder: ["move", "pokemon", "ability", "item"],
+    });
+    const partialPool = applyPokemonRoll(
+      applyMoveRoll(partial, moveResult(["earthquake", "thunderbolt", "swordsdance", "flamethrower"])),
+      { seed: "partial", poolSize: 1, pokemon: [makeForm("a")] },
+    );
+    expect(
+      applyMoveSetToRolledPokemon(partialPool, "a", [
+        "earthquake",
+        "thunderbolt",
+        "swordsdance",
+        "flamethrower",
+      ]),
+    ).toBe(partialPool);
+  });
+
+  it("moves a full set onto another Pokémon and keeps it together when one move is re-rolled", () => {
+    const before = createInitialSession({
+      ...DEFAULT_RANDOMIZER_CONFIG,
+      randomizeMoves: true,
+      pokemonCount: 2,
+      randomizerOrder: ["move", "pokemon", "ability", "item"],
+    });
+    const rolled = applyPokemonRoll(
+      applyMoveRoll(
+        before,
+        moveResult(["earthquake", "thunderbolt", "swordsdance", "flamethrower", "surf", "icebeam", "toxic", "recover"]),
+      ),
+      { seed: "steal-set", poolSize: 2, pokemon: [makeForm("a"), makeForm("b")] },
+    );
+    const onA = selectRolledPokemon(
+      applyMoveSetToRolledPokemon(rolled, "a", [
+        "earthquake",
+        "thunderbolt",
+        "swordsdance",
+        "flamethrower",
+      ]),
+      "a",
+    );
+    const stolen = applyMoveSetToRolledPokemon(onA, "b", [
+      "earthquake",
+      "thunderbolt",
+      "swordsdance",
+      "flamethrower",
+    ]);
+    expect(stolen.selectedPokemonId).toBeUndefined();
+    expect(stolen.pokemonRolls[0]?.appliedMoveIds?.[0]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    expect(stolen.pokemonRolls[0]?.appliedMoveIds?.[1]).toEqual([
+      "earthquake",
+      "thunderbolt",
+      "swordsdance",
+      "flamethrower",
+    ]);
+
+    const onB = selectRolledPokemon(stolen, "b");
+    const rerolled = replaceRolledMove(onB, "thunderbolt", "rockslide");
+    expect(rerolled.moveOptions[1]).toBe("rockslide");
+    expect(rerolled.draft.moveIds).toEqual([
+      "earthquake",
+      "rockslide",
+      "swordsdance",
+      "flamethrower",
+    ]);
+    expect(moveSetChoicesForPokemon(rerolled, "b")[0]).toEqual([
+      "earthquake",
+      "rockslide",
       "swordsdance",
       "flamethrower",
     ]);

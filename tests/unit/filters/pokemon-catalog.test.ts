@@ -227,8 +227,20 @@ describe.skipIf(!catalogAvailable)("catalog Pokémon filters", () => {
       "eternatus",
       "palafin",
       "raichualola",
+      "arceus",
+      "silvally",
     ]) {
       expect(widest.has(id), id).toBe(true);
+    }
+
+    for (const speciesId of ["arceus", "silvally"] as const) {
+      const typeForms = catalog.pokemon.filter(
+        (form) => form.id.startsWith(speciesId) && form.id !== speciesId,
+      );
+      expect(typeForms, speciesId).toHaveLength(17);
+      for (const form of typeForms) {
+        expect(widest.has(form.id), form.id).toBe(false);
+      }
     }
 
     const vivillonIds = catalog.pokemon

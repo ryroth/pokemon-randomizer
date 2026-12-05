@@ -84,8 +84,8 @@ export function pokemonFilterRangeError(config: PokemonFilterConfig): string | n
  * Returns the Pokémon forms that match the Pokémon filters. Empty generation,
  * type, form-type, evolution-stage, letter, gender, color, shape, egg-group,
  * or highest-stat lists match nothing. An inverted number range matches nothing.
- * Costume Pikachu, Castform's weather forms, and mid-battle forms are never
- * included (`isGeneratablePokemon`).
+ * Costume Pikachu, Castform's weather forms, mid-battle forms, and the typed
+ * forms of Arceus and Silvally are never included (`isGeneratablePokemon`).
  *
  * Choices inside one list combine with OR. Different filters combine with AND.
  * A list that includes every choice also accepts a form that is missing that

@@ -10,6 +10,10 @@
  * form a player selects. The base form is what gets generated, so a set that
  * has the triggering ability or move still represents the battle form.
  *
+ * Arceus and Silvally type forms (Arceus-Fire, Silvally-Fire, and the rest)
+ * stay in the catalog. A plate or memory is what changes the type, through
+ * Multitype and RKS System. A roll returns the base form.
+ *
  * Vivillon's cosmetic patterns are omitted at import. Meadow is the base form.
  * Fancy and Poké Ball stay generatable. Any other Vivillon id is not.
  */
@@ -55,5 +59,14 @@ export function isGeneratablePokemon(pokemon: { id: string }): boolean {
     return false;
   }
 
+  if (isArceusOrSilvallyTypeForm(pokemon.id)) {
+    return false;
+  }
+
   return !nonGeneratableIds.has(pokemon.id);
+}
+
+/** Plate and memory typings. The base ids `arceus` and `silvally` stay rollable. */
+function isArceusOrSilvallyTypeForm(id: string): boolean {
+  return (id.startsWith("arceus") && id !== "arceus") || (id.startsWith("silvally") && id !== "silvally");
 }
