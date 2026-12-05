@@ -22,6 +22,7 @@ import {
   usesFullGeneratedCard,
 } from "@/lib/randomizer/cardFacts";
 import { MOVES_ASSIGNED_PER_POKEMON, requiredMovesPerPokemon } from "@/lib/randomizer/applyExtras";
+import { FULL_MOVESET_SIZE, sameMoveSet } from "@/lib/randomizer/moveSets";
 import { NONE_ITEM_ID, NONE_ITEM_SELECT_VALUE } from "@/lib/randomizer/items";
 import { filledMoveCount } from "@/lib/randomizer/session";
 import { setSoFar } from "@/lib/randomizer/setSoFar";
@@ -40,7 +41,8 @@ interface PokemonResultsProps {
   unusedAbilities?: readonly Ability[];
   appliedMoveIds?: Readonly<Record<string, Array<string | undefined>>>;
   moveChoicesByPokemonSlot?: Readonly<Record<string, Array<readonly Move[]>>>;
-  unusedMoves?: readonly Move[];
+  /** Generated sets of four, for a full moveset. Each inner list is one set, in roll order. */
+  moveSetChoicesByPokemon?: Readonly<Record<string, readonly (readonly string[])[]>>;
   appliedItemIds?: Readonly<Record<string, string | null | undefined>>;
   itemChoicesByPokemon?: Readonly<Record<string, readonly Item[]>>;
   /** Other forms that have to hold one item. The card shows that item and does not offer a choice. */
@@ -63,6 +65,7 @@ interface PokemonResultsProps {
   onSelect: (pokemonId: string) => void;
   onApplyAbility?: (pokemonId: string, abilityId: string | undefined) => void;
   onApplyMove?: (pokemonId: string, slotIndex: number, moveId: string | undefined) => void;
+  onApplyMoveSet?: (pokemonId: string, moveIds: readonly string[] | undefined) => void;
   onApplyItem?: (pokemonId: string, itemId: string | null | undefined) => void;
   onPrevious: () => void;
   onNext: () => void;
@@ -77,7 +80,7 @@ export function PokemonResults({
   unusedAbilities,
   appliedMoveIds,
   moveChoicesByPokemonSlot,
-  unusedMoves,
+  moveSetChoicesByPokemon,
   appliedItemIds,
   itemChoicesByPokemon,
   requiredFormItems,
@@ -96,6 +99,7 @@ export function PokemonResults({
   onSelect,
   onApplyAbility,
   onApplyMove,
+  onApplyMoveSet,
   onApplyItem,
   onPrevious,
   onNext,
@@ -113,10 +117,14 @@ export function PokemonResults({
     : `Generation ${generationNumber} of ${generationCount} · ${pokemon.length} Pokémon`;
   const applySlotCount = requiredMovesPerPokemon(movesPerPokemon);
   const remainingBuilderSlots = MOVES_ASSIGNED_PER_POKEMON - applySlotCount;
-  const assignMode = Boolean(onApplyAbility) || Boolean(onApplyMove) || Boolean(onApplyItem);
+  const assignMode =
+    Boolean(onApplyAbility) ||
+    Boolean(onApplyMove) ||
+    Boolean(onApplyMoveSet) ||
+    Boolean(onApplyItem);
   const applyHelp = describeApplyHelp(
     Boolean(onApplyAbility),
-    Boolean(onApplyMove),
+    Boolean(onApplyMove) || Boolean(onApplyMoveSet),
     Boolean(onApplyItem),
     applySlotCount,
     remainingBuilderSlots,
@@ -169,11 +177,6 @@ export function PokemonResults({
           Unused abilities: {unusedAbilities.map((ability) => ability.name).join(", ")}.
         </p>
       ) : null}
-      {assignMode && unusedMoves && unusedMoves.length > 0 ? (
-        <p aria-live="polite" className="text-sm text-muted-foreground">
-          Unused moves: {unusedMoves.map((move) => move.name).join(", ")}.
-        </p>
-      ) : null}
       {assignMode && unusedItems && unusedItems.length > 0 ? (
         <p aria-live="polite" className="text-sm text-muted-foreground">
           Unused items: {unusedItems.map((item) => item.name).join(", ")}.
@@ -214,11 +217,13 @@ export function PokemonResults({
               })
             : undefined;
           const abilityReady = !onApplyAbility || Boolean(appliedAbilityId);
-          const movesReady = !onApplyMove || appliedMoveCount >= applySlotCount;
+          const movesReady =
+            (!onApplyMove && !onApplyMoveSet) || appliedMoveCount >= applySlotCount;
           const itemReady = !onApplyItem || Boolean(requiredItem) || appliedItemId !== undefined;
           const canSelect = abilityReady && movesReady && itemReady;
           const choices = abilityChoicesByPokemon?.[form.id] ?? [];
           const moveSlotChoices = moveChoicesByPokemonSlot?.[form.id] ?? [];
+          const moveSetChoices = moveSetChoicesByPokemon?.[form.id] ?? [];
           const itemChoices = itemChoicesByPokemon?.[form.id] ?? [];
           const showName = fullCard;
           const showPicture = fullCard;
@@ -442,7 +447,15 @@ export function PokemonResults({
                     </label>
                   </div>
                 ) : null}
-                {onApplyMove ? (
+                {onApplyMoveSet && applySlotCount === FULL_MOVESET_SIZE ? (
+                  <MoveSetPicker
+                    spokenName={spokenName}
+                    appliedMoves={appliedMoves}
+                    choices={moveSetChoices}
+                    movesById={movesById}
+                    onApply={(moveIds) => onApplyMoveSet(form.id, moveIds)}
+                  />
+                ) : onApplyMove ? (
                   <div className="space-y-3 border-t border-border px-6 py-4">
                     <p className="text-sm font-medium">Moves for {spokenName}</p>
                     <p className="text-sm text-muted-foreground">
@@ -488,6 +501,76 @@ export function PokemonResults({
   );
 }
 
+function MoveSetPicker({
+  spokenName,
+  appliedMoves,
+  choices,
+  movesById,
+  onApply,
+}: {
+  spokenName: string;
+  appliedMoves: readonly (string | undefined)[];
+  choices: readonly (readonly string[])[];
+  movesById?: ReadonlyMap<string, Move>;
+  onApply: (moveIds: readonly string[] | undefined) => void;
+}) {
+  const matching = choices.find((set) => sameMoveSet(appliedMoves, set));
+  const legacy =
+    !matching && filledMoveCount(appliedMoves) === FULL_MOVESET_SIZE
+      ? appliedMoves.filter((id): id is string => Boolean(id))
+      : undefined;
+
+  return (
+    <div className="space-y-3 border-t border-border px-6 py-4">
+      <label className="block space-y-1 text-sm">
+        <span className="font-medium">Moveset for {spokenName}</span>
+        <select
+          className="h-9 w-full rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+          value={matching ? moveSetValue(matching) : legacy ? "current" : ""}
+          aria-label={`Moveset for ${spokenName}`}
+          onChange={(event) => {
+            const next = event.target.value;
+            if (next === "" || next === "current") {
+              if (next === "") {
+                onApply(undefined);
+              }
+              return;
+            }
+            const set = choices.find((candidate) => moveSetValue(candidate) === next);
+            if (set) {
+              onApply(set);
+            }
+          }}
+        >
+          <option value="">Choose a moveset</option>
+          {legacy ? (
+            <option value="current">{moveSetLabel(legacy, movesById)}</option>
+          ) : null}
+          {choices.map((set) => (
+            <option key={moveSetValue(set)} value={moveSetValue(set)}>
+              {moveSetLabel(set, movesById)}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-sm text-muted-foreground">
+        Apply one set of 4 moves. Those four moves stay together.
+      </p>
+    </div>
+  );
+}
+
+function moveSetValue(moveIds: readonly string[]): string {
+  return moveIds.join("|");
+}
+
+function moveSetLabel(
+  moveIds: readonly string[],
+  movesById: ReadonlyMap<string, Move> | undefined,
+): string {
+  return moveIds.map((id) => movesById?.get(id)?.name ?? id).join(", ");
+}
+
 function describeApplyHelp(
   abilityAssign: boolean,
   moveAssign: boolean,
@@ -530,7 +613,7 @@ function selectMovesBlockedLabel(applySlotCount: number): string {
 
 function moveCountPhrase(applySlotCount: number): string {
   if (applySlotCount === 4) {
-    return "a full four-move set";
+    return "one set of 4 moves";
   }
   if (applySlotCount === 1) {
     return "1 unique move";

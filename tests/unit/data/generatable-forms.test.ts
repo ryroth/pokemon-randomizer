@@ -27,12 +27,22 @@ describe("isGeneratablePokemon", () => {
       "eternatus",
       "palafin",
       "raichualola",
+      "arceus",
+      "silvally",
       "vivillon",
       "vivillonfancy",
       "vivillonpokeball",
     ]) {
       expect(isGeneratablePokemon({ id }), id).toBe(true);
     }
+  });
+
+  it("rejects Arceus and Silvally type forms and keeps the base forms", () => {
+    for (const id of ["arceusfire", "arceusfairy", "arceusbug", "silvallyfire", "silvallysteel"]) {
+      expect(isGeneratablePokemon({ id }), id).toBe(false);
+    }
+    expect(isGeneratablePokemon({ id: "arceus" })).toBe(true);
+    expect(isGeneratablePokemon({ id: "silvally" })).toBe(true);
   });
 
   it("rejects Vivillon patterns other than Meadow, Fancy, and Poké Ball", () => {

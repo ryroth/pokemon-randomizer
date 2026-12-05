@@ -43,6 +43,7 @@ import {
   applyItemToRolledPokemon,
   applyMoveRoll,
   applyMoveToRolledPokemon,
+  applyMoveSetToRolledPokemon,
   applyPokemonRoll,
   applySessionConfig,
   battlePokemonId,
@@ -66,6 +67,7 @@ import {
   matchingPokemonFormCount,
   matchingPokemonPoolSize,
   moveChoicesForPokemon,
+  moveSetChoicesForPokemon,
   MOVES_ASSIGNED_PER_POKEMON,
   nextOpenDestination,
   openRandomizerTab,
@@ -93,7 +95,6 @@ import {
   syncRandomizerTab,
   unassignedAbilityIds,
   unassignedItemIds,
-  unassignedMoveIds,
   userFacingRandomizerMessage,
   viewedPokemonRoll,
   visibleRandomizerTabs,
@@ -301,6 +302,16 @@ export function PokemonRandomizer({ pokemon, abilities, moves, items }: PokemonR
     }
     return choices;
   }, [assignMovesBefore, movesById, movesPerPokemon, session, viewedPokemon]);
+  const moveSetChoicesByPokemon = useMemo(() => {
+    const choices: Record<string, string[][]> = {};
+    if (!assignMovesBefore || movesPerPokemon !== MOVES_ASSIGNED_PER_POKEMON) {
+      return choices;
+    }
+    for (const form of viewedPokemon) {
+      choices[form.id] = moveSetChoicesForPokemon(session, form.id);
+    }
+    return choices;
+  }, [assignMovesBefore, movesPerPokemon, session, viewedPokemon]);
   const itemChoicesByPokemon = useMemo(() => {
     const choices: Record<string, Item[]> = {};
     if (!assignItemsBefore) {
@@ -321,14 +332,6 @@ export function PokemonRandomizer({ pokemon, abilities, moves, items }: PokemonR
         return ability ? [ability] : [];
       }),
     [abilitiesById, session],
-  );
-  const unusedMoves = useMemo(
-    () =>
-      unassignedMoveIds(session).flatMap((id) => {
-        const move = movesById.get(id);
-        return move ? [move] : [];
-      }),
-    [movesById, session],
   );
   const unusedItems = useMemo(
     () =>
@@ -762,6 +765,7 @@ export function PokemonRandomizer({ pokemon, abilities, moves, items }: PokemonR
             moves={rolledMoves}
             selectedMoveIds={session.draft.moveIds}
             selectable={!moveBeforePokemon}
+            groupIntoSets={moveBeforePokemon && movesPerPokemon === MOVES_ASSIGNED_PER_POKEMON}
             canGenerate={canGenerateMoves}
             canClear={canClearExtraPool(session, "move")}
             errorMessage={moveErrorMessage}
@@ -904,20 +908,20 @@ export function PokemonRandomizer({ pokemon, abilities, moves, items }: PokemonR
                 />
                 {assignAbilitiesBefore && session.abilityOptions.length === 0 ? (
                   <p role="status" className="text-sm text-muted-foreground">
-                    Generate abilities on this page, then apply each one to a Pokémon you choose.
+                    Generate abilities first, then apply each one to a Pokémon you choose.
                   </p>
                 ) : null}
                 {assignMovesBefore && session.moveOptions.length === 0 ? (
                   <p role="status" className="text-sm text-muted-foreground">
-                    Generate moves on this page, then apply {moveCountPhrase(movesPerPokemon)} to a
-                    Pokémon you choose.
+                    Generate moves first, then apply {moveCountPhrase(movesPerPokemon)} to a Pokémon
+                    you choose.
                     {remainingSlotsSentence(remainingBuilderMoveSlots)}
                   </p>
                 ) : null}
                 {assignItemsBefore && session.itemOptions.length === 0 ? (
                   <p role="status" className="text-sm text-muted-foreground">
-                    Generate items on this page, then apply each one to a Pokémon you choose. None
-                    is always a choice.
+                    Generate items first, then apply each one to a Pokémon you choose. None is
+                    always a choice.
                   </p>
                 ) : null}
                 {errorMessage ? (
@@ -961,100 +965,6 @@ export function PokemonRandomizer({ pokemon, abilities, moves, items }: PokemonR
             </CardContent>
           </Card>
 
-          {assignAbilitiesBefore ? (
-            <section aria-label="Abilities to apply" className="flex flex-col gap-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle>
-                    <h2 className="contents">Abilities</h2>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <AbilityConfigForm
-                    config={session.config}
-                    poolSize={abilityPoolSize}
-                    beforePokemon
-                    onChange={handleConfigChange}
-                  />
-                </CardContent>
-              </Card>
-              <AbilityResults
-                abilities={rolledAbilities}
-                selectedAbilityId={undefined}
-                selectable={false}
-                canGenerate={canGenerateAbilities}
-                canClear={canClearExtraPool(session, "ability")}
-                errorMessage={abilityErrorMessage}
-                onGenerate={handleGenerateAbilities}
-                onClear={handleClearAbilities}
-                onSelect={() => undefined}
-                onReroll={handleRerollAbility}
-              />
-            </section>
-          ) : null}
-          {assignMovesBefore ? (
-            <section aria-label="Moves to apply" className="flex flex-col gap-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle>
-                    <h2 className="contents">Moves</h2>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <MoveConfigForm
-                    config={session.config}
-                    poolSize={movePoolSize}
-                    beforePokemon
-                    onChange={handleConfigChange}
-                  />
-                </CardContent>
-              </Card>
-              <MoveResults
-                moves={rolledMoves}
-                selectedMoveIds={[]}
-                selectable={false}
-                canGenerate={canGenerateMoves}
-                canClear={canClearExtraPool(session, "move")}
-                errorMessage={moveErrorMessage}
-                onGenerate={handleGenerateMoves}
-                onClear={handleClearMoves}
-                onSelect={() => undefined}
-                onReroll={handleRerollMove}
-              />
-            </section>
-          ) : null}
-          {assignItemsBefore ? (
-            <section aria-label="Items to apply" className="flex flex-col gap-6">
-              <Card>
-                <CardHeader>
-                  <CardTitle>
-                    <h2 className="contents">Items</h2>
-                  </CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <ItemConfigForm
-                    config={session.config}
-                    poolSize={itemPoolSize}
-                    beforePokemon
-                    onChange={handleConfigChange}
-                  />
-                </CardContent>
-              </Card>
-              <ItemResults
-                items={rolledItems}
-                selectedItemId={undefined}
-                selectable={false}
-                canGenerate={canGenerateItems}
-                canClear={canClearExtraPool(session, "item")}
-                errorMessage={itemErrorMessage}
-                onGenerate={handleGenerateItems}
-                onClear={handleClearItems}
-                onSelect={() => undefined}
-                onReroll={handleRerollItem}
-              />
-            </section>
-          ) : null}
-
           <div ref={resultsRef}>
             <PokemonResults
               pokemon={viewedPokemon}
@@ -1066,9 +976,15 @@ export function PokemonRandomizer({ pokemon, abilities, moves, items }: PokemonR
               unusedAbilities={assignAbilitiesBefore ? unusedAbilities : undefined}
               appliedMoveIds={assignMovesBefore ? appliedMoveIds : undefined}
               moveChoicesByPokemonSlot={
-                assignMovesBefore ? moveChoicesByPokemonSlot : undefined
+                assignMovesBefore && movesPerPokemon !== MOVES_ASSIGNED_PER_POKEMON
+                  ? moveChoicesByPokemonSlot
+                  : undefined
               }
-              unusedMoves={assignMovesBefore ? unusedMoves : undefined}
+              moveSetChoicesByPokemon={
+                assignMovesBefore && movesPerPokemon === MOVES_ASSIGNED_PER_POKEMON
+                  ? moveSetChoicesByPokemon
+                  : undefined
+              }
               movesPerPokemon={assignMovesBefore ? movesPerPokemon : undefined}
               appliedItemIds={assignItemsBefore ? appliedItemIds : undefined}
               itemChoicesByPokemon={assignItemsBefore ? itemChoicesByPokemon : undefined}
@@ -1097,10 +1013,18 @@ export function PokemonRandomizer({ pokemon, abilities, moves, items }: PokemonR
                   : undefined
               }
               onApplyMove={
-                assignMovesBefore
+                assignMovesBefore && movesPerPokemon !== MOVES_ASSIGNED_PER_POKEMON
                   ? (pokemonId, slotIndex, moveId) => {
                       clearExtraErrors();
                       setSession(applyMoveToRolledPokemon(session, pokemonId, slotIndex, moveId));
+                    }
+                  : undefined
+              }
+              onApplyMoveSet={
+                assignMovesBefore && movesPerPokemon === MOVES_ASSIGNED_PER_POKEMON
+                  ? (pokemonId, moveIds) => {
+                      clearExtraErrors();
+                      setSession(applyMoveSetToRolledPokemon(session, pokemonId, moveIds));
                     }
                   : undefined
               }
@@ -1534,7 +1458,7 @@ function describeItemContinueHelp(input: {
 
 function moveCountPhrase(applySlotCount: number): string {
   if (applySlotCount === 4) {
-    return "a full four-move set";
+    return "one set of 4 moves";
   }
   if (applySlotCount === 1) {
     return "1 unique move";
